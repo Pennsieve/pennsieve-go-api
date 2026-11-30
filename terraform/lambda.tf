@@ -1,159 +1,20 @@
-## Lambda function that provides the Gateway authorizer
-resource "aws_lambda_function" "authorizer_lambda" {
-  description   = "Lambda Function authorizing requests to the Pennsieve API v2."
-  function_name = "${var.environment_name}-${var.service_name}-authorizer_lambda-${data.terraform_remote_state.region.outputs.aws_region_shortname}"
-  handler       = "bootstrap"
-  runtime       = "provided.al2023"
-  architectures = ["arm64"]
-  role          = aws_iam_role.authorizer_lambda_role.arn
-  timeout       = 300
-  memory_size   = 128
-  s3_bucket     = var.lambda_bucket
-  s3_key        = "${var.service_name}/api-v2-authorizer-${var.image_tag}.zip"
-  publish       = false
-
-  vpc_config {
-    subnet_ids = tolist(data.terraform_remote_state.vpc.outputs.private_subnet_ids)
-    security_group_ids = [data.terraform_remote_state.platform_infrastructure.outputs.upload_v2_security_group_id]
-  }
-
-  environment {
-    variables = {
-      ENV                = var.environment_name
-      PENNSIEVE_DOMAIN   = data.terraform_remote_state.account.outputs.domain_name,
-      REGION             = var.aws_region
-      USER_POOL          = data.terraform_remote_state.authentication_service.outputs.user_pool_2_id,
-      USER_CLIENT        = data.terraform_remote_state.authentication_service.outputs.user_pool_2_client_id,
-      TOKEN_POOL         = data.terraform_remote_state.authentication_service.outputs.token_pool_id,
-      TOKEN_CLIENT       = data.terraform_remote_state.authentication_service.outputs.token_pool_client_id,
-      RDS_PROXY_ENDPOINT = data.terraform_remote_state.pennsieve_postgres.outputs.rds_proxy_endpoint,
-      MANIFEST_TABLE     = data.terraform_remote_state.upload_service_v2.outputs.manifest_table_name,
-      LOG_LEVEL          = "INFO"
-      AUTHORIZER_MODE    = "LEGACY"
-      CALLBACK_VALIDATOR_WORKFLOW_SERVICE = data.terraform_remote_state.workflow_service.outputs.callback_validator_lambda_arn,
-    }
-  }
-}
-
-#resource "aws_lambda_provisioned_concurrency_config" "authorizer_lambda" {
-#  function_name                     = aws_lambda_function.authorizer_lambda.function_name
-#  provisioned_concurrent_executions = 2
-#  qualifier                         = aws_lambda_function.authorizer_lambda.version
-#}
-
-#data "archive_file" "authorizer_lambda_archive" {
-#  type        = "zip"
-#  source_dir  = "${path.module}/../lambda/bin/authorizer"
-#  output_path = "${path.module}/../lambda/bin/authorizer_lambda.zip"
-#}
-
-#resource "aws_lambda_alias" "authorizer_lambda_live" {
-#  name             = "live"
-#  function_name    = aws_lambda_function.authorizer_lambda.function_name
-#  function_version = aws_lambda_function.authorizer_lambda.version
-#}
-
-## Lambda function for direct (Lambda-to-Lambda) authorization
-resource "aws_lambda_function" "direct_authorizer_lambda" {
-  description   = "Lambda Function for direct invocation authorization (Lambda-to-Lambda)."
-  function_name = "${var.environment_name}-${var.service_name}-direct-authorizer-lambda-${data.terraform_remote_state.region.outputs.aws_region_shortname}"
-  handler       = "bootstrap"
-  runtime       = "provided.al2023"
-  architectures = ["arm64"]
-  role          = aws_iam_role.authorizer_lambda_role.arn
-  timeout       = 300
-  memory_size   = 128
-  s3_bucket     = var.lambda_bucket
-  s3_key        = "${var.service_name}/api-v2-direct-authorizer-${var.image_tag}.zip"
-  publish       = false
-
-  vpc_config {
-    subnet_ids         = tolist(data.terraform_remote_state.vpc.outputs.private_subnet_ids)
-    security_group_ids = [data.terraform_remote_state.platform_infrastructure.outputs.upload_v2_security_group_id]
-  }
-
-  environment {
-    variables = {
-      ENV                = var.environment_name
-      PENNSIEVE_DOMAIN   = data.terraform_remote_state.account.outputs.domain_name,
-      REGION             = var.aws_region
-      USER_POOL          = data.terraform_remote_state.authentication_service.outputs.user_pool_2_id,
-      USER_CLIENT        = data.terraform_remote_state.authentication_service.outputs.user_pool_2_client_id,
-      TOKEN_POOL         = data.terraform_remote_state.authentication_service.outputs.token_pool_id,
-      TOKEN_CLIENT       = data.terraform_remote_state.authentication_service.outputs.token_pool_client_id,
-      RDS_PROXY_ENDPOINT = data.terraform_remote_state.pennsieve_postgres.outputs.rds_proxy_endpoint,
-      MANIFEST_TABLE     = data.terraform_remote_state.upload_service_v2.outputs.manifest_table_name,
-      LOG_LEVEL          = "INFO"
-      AUTHORIZER_MODE    = "LEGACY"
-    }
-  }
-}
-
-resource "aws_lambda_permission" "allow_same_account_invoke_direct_authorizer" {
-  statement_id  = "AllowSameAccountLambdasInvoke"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.direct_authorizer_lambda.function_name
-  principal     = data.aws_caller_identity.current.account_id
-}
-
-## Lambda function for WebSocket API Gateway REQUEST authorizers
+## F2 teardown (Sprint 128): the HTTP, direct, and WebSocket go-api authorizer
+## Lambdas were decommissioned after their consumers cut over to auth-service.
+##   * HTTP authorizer_lambda — the API Gateway (gateway.tf) now fills
+##     authorizerUri/credentials from data.terraform_remote_state.auth_service,
+##     so this function was dark (home-GW cutover, deployed Dev+Prod 2026-10-26).
+##   * direct_authorizer_lambda — drs-service (its only L2L caller) cut over to
+##     auth-service's direct authorizer (drs-service #15, merged + deployed Dev).
+##   * websocket_authorizer_lambda — no WebSocket traffic exercised; judged by
+##     consumer-cut, not traffic-move.
+## All three soaked at zero invocations from 2026-11-18 and no infra leaf reads
+## their outputs (verified across the infrastructure repo). Removed here in a
+## single destroy-only pass. See the PR body for the soak evidence.
 ##
-## Separate from authorizer_lambda because API Gateway WebSocket REQUEST
-## authorizers only support payload format 1.0 (REST-style event shape),
-## while the HTTP authorizer above is hard-coded to payload format 2.0.
-## AWS does not provide a toggle to make WebSocket emit V2 payload —
-## confirmed via the AWS docs and aws-cdk #14858.
-##
-## Reuses the same IAM role, same image S3 layout, same VPC + env vars as
-## the existing authorizers; differs only in the handler entrypoint
-## (cmd/websocket-authorizer/main.go).
-resource "aws_lambda_function" "websocket_authorizer_lambda" {
-  description   = "WebSocket REQUEST authorizer for the Pennsieve API v2."
-  function_name = "${var.environment_name}-${var.service_name}-websocket-authorizer-lambda-${data.terraform_remote_state.region.outputs.aws_region_shortname}"
-  handler       = "bootstrap"
-  runtime       = "provided.al2023"
-  architectures = ["arm64"]
-  role          = aws_iam_role.authorizer_lambda_role.arn
-  timeout       = 30 # WS authorizer is in the handshake critical path; fail fast
-  memory_size   = 128
-  s3_bucket     = var.lambda_bucket
-  s3_key        = "${var.service_name}/api-v2-websocket-authorizer-${var.image_tag}.zip"
-  publish       = false
-
-  vpc_config {
-    subnet_ids         = tolist(data.terraform_remote_state.vpc.outputs.private_subnet_ids)
-    security_group_ids = [data.terraform_remote_state.platform_infrastructure.outputs.upload_v2_security_group_id]
-  }
-
-  environment {
-    variables = {
-      ENV                = var.environment_name
-      PENNSIEVE_DOMAIN   = data.terraform_remote_state.account.outputs.domain_name,
-      REGION             = var.aws_region
-      USER_POOL          = data.terraform_remote_state.authentication_service.outputs.user_pool_2_id,
-      USER_CLIENT        = data.terraform_remote_state.authentication_service.outputs.user_pool_2_client_id,
-      TOKEN_POOL         = data.terraform_remote_state.authentication_service.outputs.token_pool_id,
-      TOKEN_CLIENT       = data.terraform_remote_state.authentication_service.outputs.token_pool_client_id,
-      RDS_PROXY_ENDPOINT = data.terraform_remote_state.pennsieve_postgres.outputs.rds_proxy_endpoint,
-      MANIFEST_TABLE     = data.terraform_remote_state.upload_service_v2.outputs.manifest_table_name,
-      LOG_LEVEL          = "INFO"
-      AUTHORIZER_MODE    = "LEGACY"
-
-      // Optional cross-service compute-node access check. When the
-      // WebSocket handshake URL carries `?computeNodeId=...`, the
-      // authorizer invokes this Lambda (owned by account-service) to
-      // verify the user has access to that compute node. IAM grant for
-      // this invocation lives in iam.tf — see the
-      // `authorizer_invoke_check_access` policy.
-      //
-      // This is the first runtime call from pennsieve-go-api outward into
-      // account-service. The dependency direction is intentional — see
-      // the package doc at the top of handler/websocket_handler.go for
-      // the architectural rationale.
-      CHECK_ACCESS_LAMBDA_NAME = data.terraform_remote_state.account_service.outputs.check_access_lambda_name
-    }
-  }
-}
+## NOTE: the AppSync Event API authorizer (events_authorizer_lambda, below) is
+## INTENTIONALLY RETAINED — dev/realtime/main.tf still wires the Event API's
+## authorizer_lambda_arn to this function's output, so it is NOT yet dark. It
+## will be torn down once realtime is re-pointed to auth-service. See PR body.
 
 ## Lambda authorizer for the AppSync Event API (live updates; replaces Pusher)
 ##

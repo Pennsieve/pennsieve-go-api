@@ -9,19 +9,9 @@ module "service_alarms" {
   environment_name = var.environment_name
   service_name     = var.service_name
 
+  # F2 teardown (Sprint 128): alarms for the http/direct/websocket authorizers
+  # were removed with those Lambdas. Only the retained events-authorizer remains.
   lambdas = {
-    authorizer = {
-      function_name   = aws_lambda_function.authorizer_lambda.function_name
-      timeout_seconds = aws_lambda_function.authorizer_lambda.timeout
-    }
-    direct-authorizer = {
-      function_name   = aws_lambda_function.direct_authorizer_lambda.function_name
-      timeout_seconds = aws_lambda_function.direct_authorizer_lambda.timeout
-    }
-    websocket-authorizer = {
-      function_name   = aws_lambda_function.websocket_authorizer_lambda.function_name
-      timeout_seconds = aws_lambda_function.websocket_authorizer_lambda.timeout
-    }
     events-authorizer = {
       function_name   = aws_lambda_function.events_authorizer_lambda.function_name
       timeout_seconds = aws_lambda_function.events_authorizer_lambda.timeout

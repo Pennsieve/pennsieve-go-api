@@ -1,54 +1,9 @@
-##############################
-# AUTHORIZER-INVOCATION-ROLE #
-##############################
-
-resource "aws_iam_role" "invocation_role" {
-  name = "api_gateway_auth_invocation"
-  path = "/"
-
-  assume_role_policy = <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Action": "sts:AssumeRole",
-      "Principal": {
-        "Service": "apigateway.amazonaws.com"
-      },
-      "Effect": "Allow",
-      "Sid": ""
-    }
-  ]
-}
-EOF
-}
-
-resource "aws_iam_role_policy" "invocation_policy" {
-  name = "default"
-  role = aws_iam_role.invocation_role.id
-
-  // Grants the API Gateway invocation role permission to call BOTH the HTTP
-  // authorizer (used by REST + HTTP V2 APIs) and the WebSocket authorizer
-  // (used by API Gateway V2 WebSocket APIs). The two Lambdas are separate
-  // because WebSocket REQUEST authorizers only support payload format 1.0
-  // while HTTP V2 authorizers use format 2.0 — see
-  // lambda/authorizer/handler/websocket_handler.go for the long-form note.
-  policy = <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Action": "lambda:InvokeFunction",
-      "Effect": "Allow",
-      "Resource": [
-        "${aws_lambda_function.authorizer_lambda.arn}",
-        "${aws_lambda_function.websocket_authorizer_lambda.arn}"
-      ]
-    }
-  ]
-}
-EOF
-}
+# F2 teardown (Sprint 128): the API-Gateway authorizer-invocation role
+# (api_gateway_auth_invocation) and its policy were removed with the HTTP and
+# WebSocket go-api authorizer Lambdas they granted invoke on. The API Gateway
+# (gateway.tf) now uses auth-service's invocation role
+# (data.terraform_remote_state.auth_service.outputs.authorizer_invocation_role),
+# so this role had no remaining referent. Removed in the same destroy-only pass.
 
 ##############################
 # UPLOAD-SERVICE-LAMBDA   #
