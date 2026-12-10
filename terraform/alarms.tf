@@ -1,20 +1,7 @@
-# T1 CloudWatch alarms (EPIC 868m2zvjt; standard sets from
-# pennsieve-infra-dashboard/docs/alarm-coverage-plan.md). The authorizers
-# gate every API request, so Errors/Throttles here are platform-wide
-# incidents. No alarm_actions yet: alarms surface on the infra dashboard
-# and console without paging.
-module "service_alarms" {
-  source = "git@github.com:Pennsieve/terraform-modules.git//service-alarms"
-
-  environment_name = var.environment_name
-  service_name     = var.service_name
-
-  # F2 teardown (Sprint 128): alarms for the http/direct/websocket authorizers
-  # were removed with those Lambdas. Only the retained events-authorizer remains.
-  lambdas = {
-    events-authorizer = {
-      function_name   = aws_lambda_function.events_authorizer_lambda.function_name
-      timeout_seconds = aws_lambda_function.events_authorizer_lambda.timeout
-    }
-  }
-}
+# F2 teardown (Sprint 128): the service_alarms module here covered only the four
+# go-api authorizer Lambdas (T1 alarms, EPIC 868m2zvjt). All four are now
+# decommissioned (HTTP/direct/websocket in the first pass; events here, with the
+# realtime cutover), so the module instantiation is removed — it had no other
+# lambdas, ecs_services, dynamodb_tables, or queues, and nothing read its
+# outputs. go-api defines no authorizer alarms after this pass. This destroy-only
+# file is kept as a placeholder for the record; it defines no resources.
