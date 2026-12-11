@@ -1,15 +1,18 @@
 # pennsieve-go-api
 Golang API for the Pennsieve Platform
 
-> ⚠️ **The API-Gateway authorizers live in `auth-service` now — do NOT change authorizer code in this repo.**
+> ⚠️ **The API-Gateway authorizers live in `auth-service` now — do NOT add authorizer code to this repo.**
 >
 > The Lambda authorizers (HTTP / direct / WebSocket / events) were consolidated into
 > [`Pennsieve/auth-service`](https://github.com/Pennsieve/auth-service) as part of the Auth Refactor
-> (Phase 0). The authorizer code and Terraform that remain here under `lambda/authorizer/` and
-> `terraform/` are pending decommission (workstream F2) and are kept only so the home gateway keeps
-> working until it is fully cut over. **Any authorizer change — new scheme, claim, events/AppSync auth,
-> bug fix — belongs in `auth-service`, not here.** Changes made here will be lost when these lambdas are
-> retired, and will diverge from the authorizer that actually serves traffic.
+> (Phase 0). All four go-api authorizer Lambdas and their Terraform were **decommissioned in workstream
+> F2 (Sprint 128, 2026-12)** once every consumer had cut over: the home gateway, drs-service, and
+> dev/realtime now read the authorizer from the **auth-service** Terraform state. pennsieve-go-api no
+> longer defines any authorizer. **Any authorizer change — new scheme, claim, events/AppSync auth, bug
+> fix — belongs in `auth-service`, not here.**
+>
+> (The authorizer Go source under `lambda/authorizer/` and its Makefile build targets are removed in a
+> follow-up; the Terraform teardown — this change — is what actually retires the Lambdas.)
 
 ## API Gateway
 The Pennsieve-Go-API is a serverless api that is built around an AWS API Gateway.
